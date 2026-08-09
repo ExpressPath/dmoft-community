@@ -1,0 +1,82 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dmoft"
+version = "0.3.0"
+description = "Open DMOFT optical protocol and FIPS 205 signature fast-lane implementation"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "DMOFT Contributors" }]
+dependencies = [
+  "cbor2>=6.1.4,<7",
+  "cryptography>=50,<51",
+  "numpy>=1.26",
+  "opencv-python-headless>=4.10",
+  "reedsolo==1.7.0",
+  "zstandard>=0.23",
+]
+
+[project.urls]
+Homepage = "https://github.com/ExpressPath/dmoft-community"
+Repository = "https://github.com/ExpressPath/dmoft-community"
+Documentation = "https://github.com/ExpressPath/dmoft-community/tree/main/docs"
+Issues = "https://github.com/ExpressPath/dmoft-community/issues"
+
+[project.optional-dependencies]
+dev = [
+  "mypy>=1.14",
+  "pytest>=8.3",
+  "pytest-cov>=6",
+  "ruff>=0.9",
+]
+
+[project.scripts]
+dmoft = "dmoft.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+dmoft = ["py.typed"]
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-config --strict-markers"
+testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["dmoft"]
+omit = [
+  "src/dmoft/__main__.py",
+  # These modules require cryptography's native backend. They have a dedicated
+  # release-builder check because Windows Application Control blocks that DLL
+  # on the current optical-development workstation.
+  "src/dmoft/container/secure.py",
+  "src/dmoft/crypto/*",
+  "src/dmoft/workflow.py",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 80
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["dmoft"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+packages = ["dmoft"]

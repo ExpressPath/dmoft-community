@@ -1,0 +1,26 @@
+.venv/
+.wheel-smoke/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+build/
+dist/
+artifacts/
+*.tmp
+
+# Secrets and local state
+.env*
+!.env.example
+*.pem
+*.key
+*.sqlite*
+
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

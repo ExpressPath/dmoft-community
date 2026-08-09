@@ -1,0 +1,4 @@
+DMOFT Phase 1 static optical round-trip sample.
+
+This payload is intentionally public test data. Do not replace it with secrets:
+the Phase 1 laboratory frame is not encrypted or cryptographically authenticated.
