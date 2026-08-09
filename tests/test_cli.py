@@ -37,7 +37,7 @@ def test_doctor(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPa
 def test_version(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit, match="0"):
         main(["--version"])
-    assert "dmoft 0.3.0" in capsys.readouterr().out
+    assert "dmoft 0.4.0" in capsys.readouterr().out
 
 
 def test_generate_and_read_lab_frame(

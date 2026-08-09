@@ -12,7 +12,7 @@ plaintext file
   -> optional Zstandard compression
   -> encrypted manifest + independently authenticated chunks
   -> canonical encrypted container
-  -> DMOFT-XF1 source/repair symbols
+  -> DMOFT-XF1 source/repair symbols (default)
   -> interleaved RS(240,200)
   -> C4-R color cells and local pilots
   -> camera image
@@ -28,10 +28,11 @@ receiver request and private key.
 |---|---|---:|
 | geometry | `C4_R1` | 1 |
 | color | `C4_R` | 1 |
-| color | `C8_F` (reserved) | 2 |
-| color | `BW_D` (reserved) | 3 |
+| color | `C8_F` (experimental) | 2 |
+| color | `BW_D` (experimental) | 3 |
 | inner FEC | `RS_240_200_INTERLEAVED` | 1 |
 | outer FEC | `DMOFT_XF1` | 1 |
+| outer FEC | `RAPTORQ_RFC6330` (experimental adapter) | 2 |
 | crypto | HPKE X25519/HKDF-SHA256/ChaCha20-Poly1305 | 1 |
 | compression | `NONE` | 0 |
 | compression | `ZSTD` | 1 |
@@ -169,6 +170,12 @@ The maximum unencoded payload per C4-R1 frame is 8,400 bytes. With the default
 512-byte outer symbol, a frame bundles at most 16 consecutive ESIs from one source
 block and never crosses the systematic/repair boundary.
 
+Experimental C8-F and BW-D retain the same monochrome geometry/control layer but
+use profile-specific palette, guard, pilot count, bits per cell, capacity, and
+erasure-to-byte mapping. Their executable contract is defined in
+`design/OPTICAL_PROFILES_C8_BW.md`; neither profile is promoted to the default
+without physical benchmark evidence.
+
 ## DMOFT-XF1 outer FEC
 
 `DMOFT-XF1` is a custom systematic XOR fountain profile, not RaptorQ:
@@ -203,6 +210,11 @@ The decoder performs incremental highest-pivot Gaussian elimination on coefficie
 and payload integers. Completion means rank `K` for every block, never merely
 receiving `K` symbols. It retains at most `K` independent rows and applies a
 processed-symbol budget.
+
+Outer-FEC identifier 2 reserves the constrained RFC 6330 integration described in
+`design/RAPTORQ_RFC6330_PROFILE.md`. Community serializes OTI/payload IDs and
+validates an explicitly injected backend. No conformant codec is bundled, so this
+identifier must fail closed unless the application supplies a reviewed backend.
 
 ## Stream semantics
 

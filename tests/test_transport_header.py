@@ -13,7 +13,7 @@ from dmoft.optical.transport_header import (
     decode_transport_header_bits,
     encode_transport_header_bits,
 )
-from dmoft.protocol import FrameType, TransferMode
+from dmoft.protocol import FrameType, OuterFecId, TransferMode
 
 
 def _header() -> TransportFrameHeader:
@@ -37,6 +37,14 @@ def test_transport_header_binary_round_trip() -> None:
 
     assert TransportFrameHeader.from_bytes(header.to_bytes()) == header
     assert decode_transport_header_bits(encode_transport_header_bits(header)) == header
+
+
+def test_transport_header_carries_constrained_rfc6330_identifier() -> None:
+    header = replace(_header(), outer_fec_profile=OuterFecId.RAPTORQ_RFC6330)
+
+    assert TransportFrameHeader.from_bytes(header.to_bytes()) == header
+    with pytest.raises(FrameHeaderError, match="24 bits"):
+        replace(header, encoding_symbol_identifier=0xFF_FFFF, payload_symbol_count=2).to_bytes()
 
 
 def test_transport_header_frozen_encoded_codeword() -> None:

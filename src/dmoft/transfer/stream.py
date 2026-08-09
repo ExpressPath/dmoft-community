@@ -5,9 +5,21 @@ import math
 import zlib
 from collections import deque
 from dataclasses import dataclass
+from typing import Protocol
 
 from dmoft.errors import FountainDecodeError
-from dmoft.fec import DMOFT_XF1, FountainDecoder, FountainEncoder, FountainProfile, FountainSymbol
+from dmoft.fec import (
+    DMOFT_RAPTORQ_RFC6330,
+    DMOFT_XF1,
+    FountainDecoder,
+    FountainEncoder,
+    FountainProfile,
+    FountainSymbol,
+    RaptorQBackend,
+    RaptorQDecoderAdapter,
+    RaptorQEncoderAdapter,
+    RaptorQProfile,
+)
 from dmoft.fec.inner import DMOFT_RS_240_200
 from dmoft.optical.image_io import Image
 from dmoft.optical.layout import DMOFT_C4_R1_STATIC_LAYOUT, StaticFrameLayout
@@ -20,16 +32,71 @@ from dmoft.optical.transport_frame import (
 from dmoft.optical.transport_header import TransportFrameHeader
 from dmoft.protocol import (
     DEFAULT_RESOURCE_LIMITS,
+    DMOFT_C4_R1,
     CompletionStatus,
     FrameType,
+    OpticalProfile,
+    OuterFecId,
     ReceiverFeedback,
     ResourceLimits,
     TransferMode,
+    color_code_for_profile,
+    optical_profile_for_code,
 )
 
 _INITIAL_REPAIR_NUMERATOR = 1
 _INITIAL_REPAIR_DENOMINATOR = 5
 _MAXIMUM_UINT32 = 0xFFFFFFFF
+_MAXIMUM_RAPTORQ_ESI = 0xFF_FFFF
+
+
+class _SymbolProfile(Protocol):
+    @property
+    def symbol_size(self) -> int: ...
+
+
+class _OuterEncoder(Protocol):
+    session_id: bytes
+
+    @property
+    def profile(self) -> _SymbolProfile: ...
+
+    @property
+    def object_length(self) -> int: ...
+
+    @property
+    def source_block_count(self) -> int: ...
+
+    @property
+    def total_source_symbol_count(self) -> int: ...
+
+    def source_symbol_count(self, source_block_number: int) -> int: ...
+
+    def symbol(
+        self,
+        source_block_number: int,
+        encoding_symbol_identifier: int,
+    ) -> FountainSymbol: ...
+
+
+class _OuterDecoder(Protocol):
+    object_length: int
+    symbol_size: int
+
+    def source_symbol_count(self, source_block_number: int) -> int: ...
+
+    def add_symbol(self, symbol: FountainSymbol) -> bool: ...
+
+    @property
+    def accepted_symbol_count(self) -> int: ...
+
+    @property
+    def estimated_progress(self) -> float: ...
+
+    @property
+    def can_recover_object(self) -> bool: ...
+
+    def reconstruct(self) -> bytes: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,17 +139,41 @@ class DynamicTransferGenerator:
         session_id: bytes,
         transfer_mode: TransferMode | None = None,
         profile: FountainProfile = DMOFT_XF1,
+        outer_fec_profile: OuterFecId = OuterFecId.DMOFT_XF1,
+        raptorq_backend: RaptorQBackend | None = None,
+        raptorq_profile: RaptorQProfile = DMOFT_RAPTORQ_RFC6330,
+        optical_profile: OpticalProfile = DMOFT_C4_R1,
         limits: ResourceLimits = DEFAULT_RESOURCE_LIMITS,
         layout: StaticFrameLayout = DMOFT_C4_R1_STATIC_LAYOUT,
     ) -> None:
-        self.encoder = FountainEncoder(
-            encrypted_container,
-            session_id=session_id,
-            profile=profile,
-            limits=limits,
-        )
+        if isinstance(outer_fec_profile, bool) or not isinstance(outer_fec_profile, OuterFecId):
+            raise ValueError("outer FEC profile must be an OuterFecId value")
+        if outer_fec_profile is OuterFecId.DMOFT_XF1:
+            if raptorq_backend is not None:
+                raise ValueError("RaptorQ backend was supplied for an XF1 transfer")
+            encoder: _OuterEncoder = FountainEncoder(
+                encrypted_container,
+                session_id=session_id,
+                profile=profile,
+                limits=limits,
+            )
+        else:
+            if raptorq_backend is None:
+                raise ValueError("RaptorQ transfer requires an explicitly configured backend")
+            encoder = RaptorQEncoderAdapter(
+                encrypted_container,
+                session_id=session_id,
+                backend=raptorq_backend,
+                profile=raptorq_profile,
+                limits=limits,
+            )
+        self.encoder = encoder
+        self.outer_fec_profile = outer_fec_profile
         maximum_payload = DMOFT_RS_240_200.maximum_payload_for_capacity(
-            layout.payload_capacity_bytes
+            layout.payload_capacity_bytes_for(
+                bits_per_symbol=optical_profile.colors.bits_per_cell,
+                pilot_offsets=optical_profile.tile_pilot_offsets,
+            )
         )
         self.symbols_per_frame = maximum_payload // profile.symbol_size
         if self.symbols_per_frame < 1:
@@ -102,6 +193,7 @@ class DynamicTransferGenerator:
             )
         self.transfer_mode = transfer_mode
         self.layout = layout
+        self.optical_profile = optical_profile
         self._sequence_number = 0
         self._systematic_block = 0
         self._systematic_esi = 0
@@ -161,6 +253,8 @@ class DynamicTransferGenerator:
             symbol_size=self.encoder.profile.symbol_size,
             source_block_count=self.encoder.source_block_count,
             object_length=self.encoder.object_length,
+            color_profile=color_code_for_profile(self.optical_profile),
+            outer_fec_profile=self.outer_fec_profile,
             layout=self.layout,
         )
         self._sequence_number += 1
@@ -256,14 +350,14 @@ class DynamicTransferGenerator:
         block: int | None = None
         for _ in range(len(self._requested_blocks)):
             candidate = self._requested_blocks.popleft()
-            if self._next_repair_esi[candidate] <= _MAXIMUM_UINT32:
+            if self._next_repair_esi[candidate] <= self._maximum_esi:
                 self._requested_blocks.append(candidate)
                 block = candidate
                 break
         if block is None:
             block = self._next_unrecovered_repair_block()
         first_esi = self._next_repair_esi[block]
-        count = min(self.symbols_per_frame, 0x1_0000_0000 - first_esi)
+        count = min(self.symbols_per_frame, self._maximum_esi + 1 - first_esi)
         self._next_repair_esi[block] += count
         return block, first_esi, count, self._encode_bundle(block, first_esi, count)
 
@@ -273,7 +367,7 @@ class DynamicTransferGenerator:
             self._repair_cursor = (self._repair_cursor + 1) % self.encoder.source_block_count
             if (
                 not self._recovered_blocks[block]
-                and self._next_repair_esi[block] <= _MAXIMUM_UINT32
+                and self._next_repair_esi[block] <= self._maximum_esi
             ):
                 return block
         raise StopIteration("repair ESI space is exhausted for every unrecovered block")
@@ -289,6 +383,12 @@ class DynamicTransferGenerator:
             count * _INITIAL_REPAIR_NUMERATOR + _INITIAL_REPAIR_DENOMINATOR - 1
         ) // _INITIAL_REPAIR_DENOMINATOR
 
+    @property
+    def _maximum_esi(self) -> int:
+        if self.outer_fec_profile is OuterFecId.RAPTORQ_RFC6330:
+            return _MAXIMUM_RAPTORQ_ESI
+        return _MAXIMUM_UINT32
+
 
 class DynamicTransferReceiver:
     """Incrementally reconstruct one encrypted object from validated optical frames."""
@@ -298,6 +398,8 @@ class DynamicTransferReceiver:
         *,
         expected_session_id: bytes | None = None,
         profile: FountainProfile = DMOFT_XF1,
+        raptorq_backend: RaptorQBackend | None = None,
+        raptorq_profile: RaptorQProfile = DMOFT_RAPTORQ_RFC6330,
         limits: ResourceLimits = DEFAULT_RESOURCE_LIMITS,
         layout: StaticFrameLayout = DMOFT_C4_R1_STATIC_LAYOUT,
     ) -> None:
@@ -307,10 +409,12 @@ class DynamicTransferReceiver:
             raise ValueError("expected session ID must be 16 bytes")
         self.expected_session_id = expected_session_id
         self.profile = profile
+        self.raptorq_backend = raptorq_backend
+        self.raptorq_profile = raptorq_profile
         self.limits = limits
         self.layout = layout
-        self._decoder: FountainDecoder | None = None
-        self._metadata: tuple[bytes, int, int, int, TransferMode] | None = None
+        self._decoder: _OuterDecoder | None = None
+        self._metadata: tuple[bytes, int, int, int, TransferMode, OuterFecId, int] | None = None
         self._seen_sequences: dict[int, bytes] = {}
         self._maximum_frame_sequences = limits.maximum_frame_sequences_per_session
 
@@ -360,18 +464,35 @@ class DynamicTransferReceiver:
             header.symbol_size,
             header.source_block_count,
             header.transfer_mode,
+            header.outer_fec_profile,
+            int(header.color_profile),
         )
-        new_decoder: FountainDecoder | None = None
+        new_decoder: _OuterDecoder | None = None
         if self._metadata is None:
             try:
-                new_decoder = FountainDecoder(
-                    object_length=header.object_length,
-                    session_id=header.session_id,
-                    symbol_size=header.symbol_size,
-                    source_block_count=header.source_block_count,
-                    profile=self.profile,
-                    limits=self.limits,
-                )
+                if header.outer_fec_profile is OuterFecId.DMOFT_XF1:
+                    new_decoder = FountainDecoder(
+                        object_length=header.object_length,
+                        session_id=header.session_id,
+                        symbol_size=header.symbol_size,
+                        source_block_count=header.source_block_count,
+                        profile=self.profile,
+                        limits=self.limits,
+                    )
+                else:
+                    if self.raptorq_backend is None:
+                        raise ValueError(
+                            "RaptorQ frame requires an explicitly configured RFC 6330 backend"
+                        )
+                    new_decoder = RaptorQDecoderAdapter(
+                        object_length=header.object_length,
+                        session_id=header.session_id,
+                        symbol_size=header.symbol_size,
+                        source_block_count=header.source_block_count,
+                        backend=self.raptorq_backend,
+                        profile=self.raptorq_profile,
+                        limits=self.limits,
+                    )
             except ValueError as error:
                 raise FountainDecodeError(
                     "transport metadata violates receiver resource limits"
@@ -384,7 +505,12 @@ class DynamicTransferReceiver:
         source_count = decoder.source_symbol_count(header.source_block_number)
         first_esi = header.encoding_symbol_identifier
         final_esi = first_esi + header.payload_symbol_count - 1
-        if final_esi > _MAXIMUM_UINT32:
+        maximum_esi = (
+            _MAXIMUM_RAPTORQ_ESI
+            if header.outer_fec_profile is OuterFecId.RAPTORQ_RFC6330
+            else _MAXIMUM_UINT32
+        )
+        if final_esi > maximum_esi:
             raise FountainDecodeError("bundled frame exceeds the encoding-symbol ID space")
         is_systematic_bundle = first_esi < source_count
         if is_systematic_bundle and final_esi >= source_count:
@@ -402,8 +528,13 @@ class DynamicTransferReceiver:
         if header.transfer_mode == TransferMode.STATIC:
             if header.source_block_count != 1:
                 raise FountainDecodeError("static transfer must contain exactly one source block")
+            optical_profile = optical_profile_for_code(header.color_profile)
+            encoded_capacity = self.layout.payload_capacity_bytes_for(
+                bits_per_symbol=optical_profile.colors.bits_per_cell,
+                pilot_offsets=optical_profile.tile_pilot_offsets,
+            )
             maximum_static_symbols = (
-                DMOFT_RS_240_200.maximum_payload_for_capacity(self.layout.payload_capacity_bytes)
+                DMOFT_RS_240_200.maximum_payload_for_capacity(encoded_capacity)
                 // header.symbol_size
             )
             if source_count > maximum_static_symbols:
@@ -464,10 +595,14 @@ class DynamicTransferSessionManager:
         self,
         *,
         profile: FountainProfile = DMOFT_XF1,
+        raptorq_backend: RaptorQBackend | None = None,
+        raptorq_profile: RaptorQProfile = DMOFT_RAPTORQ_RFC6330,
         limits: ResourceLimits = DEFAULT_RESOURCE_LIMITS,
         layout: StaticFrameLayout = DMOFT_C4_R1_STATIC_LAYOUT,
     ) -> None:
         self.profile = profile
+        self.raptorq_backend = raptorq_backend
+        self.raptorq_profile = raptorq_profile
         self.limits = limits
         self.layout = layout
         self._sessions: dict[bytes, DynamicTransferReceiver] = {}
@@ -529,6 +664,8 @@ class DynamicTransferSessionManager:
             DynamicTransferReceiver(
                 expected_session_id=session_id,
                 profile=self.profile,
+                raptorq_backend=self.raptorq_backend,
+                raptorq_profile=self.raptorq_profile,
                 limits=self.limits,
                 layout=self.layout,
             ),

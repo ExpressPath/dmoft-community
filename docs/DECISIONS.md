@@ -35,3 +35,16 @@ precode, tuples, or mixed-field decoding. Frozen vectors prevent coefficient dri
 CBOR maps have exact integer keys and deterministic encoding. Numeric wire fields
 reject booleans and implicit conversions. Headers bind dimensions before payload
 decoding, and local limits are checked before bulk allocation.
+
+## ADR-007: RaptorQ is an injected trust boundary
+
+The package owns RFC 6330 parameter/OTI validation and resource bounds but does
+not auto-import a codec by package name. An application must explicitly inject a
+reviewed FEC Encoding ID 6 backend, and malformed/non-systematic results fail
+closed. This prevents an optional dependency from silently changing wire output.
+
+## ADR-008: Denser optical profiles require physical evidence
+
+C8-F and BW-D are executable experimental profiles selected by the protected
+monochrome header. C4-R remains the default. Promotion is based on authenticated
+reconstructed bytes per second across the physical matrix, not raw bits per cell.

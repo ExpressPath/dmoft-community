@@ -27,11 +27,19 @@ from dmoft.protocol.models import (
     InnerFecProfile,
     OpticalProfile,
 )
-from dmoft.protocol.profiles import DMOFT_C4_R1
+from dmoft.protocol.profiles import (
+    DMOFT_BW_D,
+    DMOFT_C4_R1,
+    DMOFT_C8_F,
+    color_code_for_profile,
+    optical_profile_for_code,
+)
 
 __all__ = [
     "DEFAULT_RESOURCE_LIMITS",
+    "DMOFT_BW_D",
     "DMOFT_C4_R1",
+    "DMOFT_C8_F",
     "PROTOCOL_MAGIC",
     "PROTOCOL_MAJOR",
     "PROTOCOL_MINOR",
@@ -51,5 +59,7 @@ __all__ = [
     "ReceiverFeedback",
     "ResourceLimits",
     "TransferMode",
+    "color_code_for_profile",
+    "optical_profile_for_code",
     "recommend_channel_settings",
 ]

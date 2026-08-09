@@ -37,6 +37,10 @@ directions, laptop-to-phone, phone-to-webcam, OLED/LCD, and high/low-resolution
 screens. Test 15–150 cm, 0–45 degrees, bright/dim light, reflections, motion,
 screen brightness levels, and camera exposure behavior.
 
+`dmoft.physical_benchmark` provides the immutable plan, observation ledger,
+capture-adapter boundary, deterministic case identifiers, and safety summary.
+It stores metrics only; Pro or laboratory adapters own camera access.
+
 Keep hardware artifacts and machine-readable results under `artifacts/`. Never
 select a denser palette from raw capacity alone; compare authenticated throughput
 and tail completion latency. For XF1, measure at least 20%, 40%, 60%, and 100%

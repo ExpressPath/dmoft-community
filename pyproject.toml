@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dmoft"
-version = "0.3.0"
+version = "0.4.0"
 description = "Open DMOFT optical protocol and FIPS 205 signature fast-lane implementation"
 readme = "README.md"
 requires-python = ">=3.11"
