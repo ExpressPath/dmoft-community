@@ -14,7 +14,7 @@ authors = [{ name = "DMOFT Contributors" }]
 dependencies = [
   "cbor2>=6.1.4,<7",
   "cryptography>=50,<51",
-  "numpy>=1.26",
+  "numpy>=1.26,<2.5",
   "opencv-python-headless>=4.10",
   "reedsolo==1.7.0",
   "zstandard>=0.23",
