@@ -167,11 +167,15 @@ its SQLite journal sidecars are always protected from authenticated output repla
 ## Development checks
 
 ```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify-github-auth.ps1
 .\.venv\Scripts\python -m ruff format --check .
 .\.venv\Scripts\python -m ruff check .
 .\.venv\Scripts\python -m mypy -p dmoft
 .\.venv\Scripts\python -m pytest --cov=dmoft --cov-report=term-missing
 ```
+
+Publishing authentication is keyring-backed and must not be stored in the
+repository. See [GitHub authentication](docs/GITHUB_AUTHENTICATION.md).
 
 See [the executable wire contract](docs/WIRE_PROTOCOL_V0.2.md),
 [the RaptorQ integration contract](docs/design/RAPTORQ_RFC6330_PROFILE.md),
