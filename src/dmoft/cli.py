@@ -21,6 +21,11 @@ import numpy as np
 import zstandard
 
 from dmoft import __version__
+from dmoft.adaptive import (
+    default_optical_candidates,
+    parse_adaptive_plan_json,
+    plan_adaptive_profile,
+)
 from dmoft.benchmark import SyntheticChannel, run_synthetic_benchmark
 from dmoft.container import inspect_public_container
 from dmoft.errors import DmoftError, FountainDecodeError, FrameDecodeError
@@ -51,6 +56,7 @@ if TYPE_CHECKING:
 
 _MAXIMUM_PEM_BYTES = 64 * 1024
 _MAXIMUM_PASSWORD_BYTES = 4 * 1024
+_MAXIMUM_ADAPTIVE_PLAN_BYTES = 2 * 1024 * 1024
 _MAXIMUM_CONTAINER_BYTES = (
     DEFAULT_RESOURCE_LIMITS.maximum_object_size
     + DEFAULT_RESOURCE_LIMITS.maximum_manifest_size
@@ -68,6 +74,11 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("doctor", help="verify runtime dependencies")
     profile = subparsers.add_parser("profile", help="show the initial MVP profile")
     profile.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    adaptive_plan = subparsers.add_parser(
+        "adaptive-plan",
+        help="evaluate measured PrismGlyph candidates without changing the wire profile",
+    )
+    adaptive_plan.add_argument("input", type=Path, help="bounded channel-measurement JSON")
     generate = subparsers.add_parser(
         "generate-lab",
         help="render an unencrypted Phase 1 static laboratory frame",
@@ -289,6 +300,25 @@ def show_profile(*, as_json: bool) -> int:
         print(f"  core ratio: {profile['geometry']['colored_core_ratio']:.2f}")
         print(f"  frame rate: {profile['frame_rate']} FPS")
     return 0
+
+
+def adaptive_plan(input_path: Path) -> int:
+    plan_input = parse_adaptive_plan_json(
+        _read_bounded_file(
+            input_path,
+            _MAXIMUM_ADAPTIVE_PLAN_BYTES,
+            "adaptive plan input",
+        )
+    )
+    decision = plan_adaptive_profile(
+        plan_input.payload,
+        default_optical_candidates(),
+        plan_input.measurements,
+        constraints=plan_input.constraints,
+        activation_evidence=plan_input.activation_evidence,
+    )
+    print(json.dumps(decision.to_dict(), indent=2, sort_keys=True))
+    return 0 if decision.selected_candidate_id is not None else 3
 
 
 def generate_lab_frame(
@@ -1075,6 +1105,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return doctor()
         if args.command == "profile":
             return show_profile(as_json=args.json)
+        if args.command == "adaptive-plan":
+            return adaptive_plan(args.input)
         if args.command == "generate-lab":
             return generate_lab_frame(
                 args.input,

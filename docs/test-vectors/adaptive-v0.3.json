@@ -1,0 +1,27 @@
+{
+  "version": "adaptive-v0.3",
+  "radix": {
+    "radix": 6,
+    "block_bytes": 4,
+    "input_hex": "00010203",
+    "digits_per_block": 13,
+    "symbols": [0, 0, 0, 0, 0, 0, 1, 2, 2, 5, 4, 4, 3]
+  },
+  "mask": {
+    "radix": 6,
+    "width": 4,
+    "mask_id": 9,
+    "frame_epoch": 7,
+    "source_symbols": [0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5],
+    "displayed_symbols": [1, 0, 1, 0, 0, 0, 2, 2, 5, 0, 3, 4]
+  },
+  "mask_selection": {
+    "radix": 6,
+    "width": 4,
+    "frame_epoch": 7,
+    "source_symbols": [0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5],
+    "luminance": [30, 70, 110, 150, 190, 230],
+    "distance_rule": "zero on diagonal; abs(i-j)+3 otherwise",
+    "selected_mask_id": 1
+  }
+}

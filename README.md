@@ -40,6 +40,7 @@ credential, payment, or safety-critical transfers.
   validation, replay storage, and atomic output
 - Synthetic authenticated-throughput benchmark harness
 - Immutable physical-device benchmark plans, observation ledgers, and safety summaries
+- Measured PrismGlyph planner with arbitrary-radix mapping and reversible color masks
 - Experimental C8-F and BW-D profile registry with full synthetic render/decode round trips
 - Compact FIPS 205 SLH-DSA signature fast lane for all 12 approved parameter sets
 - Exact SLH-DSA signature/public-key dimensions, pure/prehash metadata, session-bound context,
@@ -180,6 +181,9 @@ repository. See [GitHub authentication](docs/GITHUB_AUTHENTICATION.md).
 See [the executable wire contract](docs/WIRE_PROTOCOL_V0.2.md),
 [the RaptorQ integration contract](docs/design/RAPTORQ_RFC6330_PROFILE.md),
 [the experimental optical profiles](docs/design/OPTICAL_PROFILES_C8_BW.md),
+[the adaptive PrismGlyph design](docs/design/ADAPTIVE_PRISMGLYPH_V0.3.md),
+[the adaptive measurement input](docs/design/ADAPTIVE_PLAN_INPUT.md),
+[the adaptive implementation boundary](docs/implementation/ADAPTIVE_PRISMGLYPH_PLANNER.md),
 [the FIPS 205 fast-lane profile](docs/SLH_DSA_FAST_LANE_V1.md),
 [security notes](docs/SECURITY.md), [benchmark guide](docs/BENCHMARKING.md), and
 [the frozen Phase 1 laboratory format](docs/STATIC_FRAME_LAB_V0.1.md).

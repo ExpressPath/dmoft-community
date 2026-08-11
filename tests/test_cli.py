@@ -28,6 +28,55 @@ def test_profile_text(capsys: pytest.CaptureFixture[str]) -> None:
     assert "wire protocol 0.2" in output
 
 
+def test_adaptive_plan_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    measurement = tmp_path / "measurement.json"
+    colors = {
+        "red": [220, 35, 45],
+        "green": [25, 165, 75],
+        "blue": [35, 85, 215],
+        "yellow": [235, 195, 30],
+    }
+    measurement.write_text(
+        json.dumps(
+            {
+                "payload": {"kind": "slh-dsa-signature", "byte_count": 49856},
+                "constraints": {"now_unix": 2000},
+                "measurements": [
+                    {
+                        "candidate_id": "DMOFT-C4-R1",
+                        "channel_context_id": "test-display/test-camera/baseline",
+                        "calibration_revision": 1,
+                        "observations": [
+                            {
+                                "label": label,
+                                "mean_rgb": mean,
+                                "covariance_rgb": [[25, 0, 0], [0, 25, 0], [0, 0, 25]],
+                                "sample_count": 100,
+                            }
+                            for label, mean in colors.items()
+                        ],
+                        "frame_trials": 1000,
+                        "accepted_frames": 990,
+                        "symbol_trials": 100000,
+                        "erased_symbols": 100,
+                        "measured_fps": 10,
+                        "projected_pixels_per_cell": 8,
+                        "blur_sigma": 0.4,
+                        "measured_at_unix": 1000,
+                        "expires_at_unix": 3000,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert main(["adaptive-plan", str(measurement)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["selected_candidate_id"] == "DMOFT-C4-R1"
+    assert report["wire_activation_allowed"] is True
+
+
 def test_doctor(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "_probe_crypto_backend", lambda: (True, "OK"))
     assert main(["doctor"]) == 0

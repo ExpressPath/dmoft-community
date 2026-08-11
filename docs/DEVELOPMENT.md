@@ -53,6 +53,9 @@ network transport.
 ### M5 — Validation still required
 
 - [x] deterministic synthetic channel benchmark API
+- [x] arbitrary-radix research mapper for 2..16 optical states
+- [x] deterministic reversible spatial/temporal mask optimizer
+- [x] measured, payload-aware adaptive candidate decision reports
 - [ ] execute and publish the complete real-device/environment matrix
 - [ ] implement and benchmark negotiated BW-D fallback
 - [ ] implement C8-F only if authenticated throughput improves
