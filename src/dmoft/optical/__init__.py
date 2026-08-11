@@ -9,6 +9,19 @@ from dmoft.optical.color import (
     classify_colors,
 )
 from dmoft.optical.image_io import JPEG, PNG, ImageFormat, load_bounded_image
+from dmoft.optical.masking import (
+    MaskScore,
+    MaskWeights,
+    apply_symbol_mask,
+    remove_symbol_mask,
+    select_symbol_mask,
+)
+from dmoft.optical.radix import (
+    RadixBlockProfile,
+    decode_radix_symbols_to_bytes,
+    encode_bytes_to_radix_symbols,
+    erased_radix_symbols_to_byte_positions,
+)
 from dmoft.optical.static_frame import (
     DecodedStaticFrame,
     DecodeStatistics,
@@ -33,19 +46,28 @@ __all__ = [
     "DecodedStaticFrame",
     "DecodedTransportFrame",
     "ImageFormat",
+    "MaskScore",
+    "MaskWeights",
     "PaletteModel",
+    "RadixBlockProfile",
     "SoftColorBatch",
     "SoftColorSymbol",
     "TransportDecodeStatistics",
     "TransportFrameHeader",
+    "apply_symbol_mask",
     "classify_color",
     "classify_colors",
+    "decode_radix_symbols_to_bytes",
     "decode_static_frame",
     "decode_transport_frame",
     "detect_frame_quadrilateral",
+    "encode_bytes_to_radix_symbols",
+    "erased_radix_symbols_to_byte_positions",
     "load_bounded_image",
     "pack_bytes_to_symbols",
+    "remove_symbol_mask",
     "render_static_frame",
     "render_transport_frame",
+    "select_symbol_mask",
     "unpack_symbols_to_bytes",
 ]
