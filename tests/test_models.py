@@ -2,7 +2,16 @@ from dataclasses import replace
 
 import pytest
 
-from dmoft.protocol import DMOFT_C4_R1, ColorProfile, ColorProfileId, GeometryProfile
+from dmoft.protocol import (
+    DMOFT_BW_D,
+    DMOFT_C4_R1,
+    DMOFT_C8_F,
+    ColorProfile,
+    ColorProfileCode,
+    ColorProfileId,
+    GeometryProfile,
+    optical_profile_for_code,
+)
 
 
 def test_mvp_profile_matches_protocol_starting_values() -> None:
@@ -15,6 +24,17 @@ def test_mvp_profile_matches_protocol_starting_values() -> None:
     assert profile.inner_fec.header_redundancy == 0.40
     assert profile.inner_fec.payload_redundancy == 0.20
     assert profile.chunk_size_bytes == 64 * 1024
+
+
+def test_experimental_profile_registry_is_explicit() -> None:
+    assert DMOFT_C8_F.colors.bits_per_cell == 3
+    assert DMOFT_C8_F.geometry.pilot_cells_per_tile == 8
+    assert DMOFT_C8_F.experimental
+    assert DMOFT_BW_D.colors.bits_per_cell == 1
+    assert DMOFT_BW_D.colors.guard_rgb == (128, 128, 128)
+    assert DMOFT_BW_D.experimental
+    assert optical_profile_for_code(ColorProfileCode.C8_F) is DMOFT_C8_F
+    assert optical_profile_for_code(ColorProfileCode.BW_D) is DMOFT_BW_D
 
 
 def test_geometry_rejects_out_of_range_core_ratio() -> None:

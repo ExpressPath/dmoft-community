@@ -39,6 +39,7 @@ class ColorProfile:
     profile_id: ColorProfileId
     palette_rgb: tuple[tuple[int, int, int], ...]
     erasure_threshold: float
+    guard_rgb: tuple[int, int, int] = (255, 255, 255)
 
     def __post_init__(self) -> None:
         state_count = len(self.palette_rgb)
@@ -48,6 +49,10 @@ class ColorProfile:
             raise ValueError("palette colors must be unique")
         if any(channel < 0 or channel > 255 for color in self.palette_rgb for channel in color):
             raise ValueError("RGB channels must be in the range 0..255")
+        if len(self.guard_rgb) != 3 or any(
+            channel < 0 or channel > 255 for channel in self.guard_rgb
+        ):
+            raise ValueError("guard RGB channels must be a three-tuple in the range 0..255")
         if self.erasure_threshold < 0:
             raise ValueError("erasure threshold cannot be negative")
 
@@ -82,6 +87,8 @@ class OpticalProfile:
     frame_rate: int
     chunk_size_bytes: int
     outer_repair_overhead: float
+    tile_pilot_offsets: tuple[tuple[int, int, int], ...]
+    experimental: bool = False
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -92,6 +99,20 @@ class OpticalProfile:
             raise ValueError("chunk size must be positive")
         if not 0 <= self.outer_repair_overhead < 1:
             raise ValueError("outer repair overhead must be in [0, 1)")
+        if len(self.tile_pilot_offsets) != self.geometry.pilot_cells_per_tile:
+            raise ValueError("tile pilot pattern must match the geometry pilot count")
+        coordinates = {(x, y) for x, y, _ in self.tile_pilot_offsets}
+        if len(coordinates) != len(self.tile_pilot_offsets):
+            raise ValueError("tile pilot coordinates must be unique")
+        if any(
+            not 0 <= x < self.geometry.tile_width_cells
+            or not 0 <= y < self.geometry.tile_height_cells
+            for x, y, _ in self.tile_pilot_offsets
+        ):
+            raise ValueError("tile pilot coordinate is outside the tile")
+        symbols = {symbol for _, _, symbol in self.tile_pilot_offsets}
+        if symbols != set(range(self.colors.states_per_cell)):
+            raise ValueError("tile pilots must observe every palette state")
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

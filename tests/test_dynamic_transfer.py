@@ -12,6 +12,7 @@ from dmoft.fec import FountainProfile
 from dmoft.optical.transport_header import TransportFrameHeader
 from dmoft.protocol import (
     DEFAULT_RESOURCE_LIMITS,
+    DMOFT_C8_F,
     ColorProfileCode,
     CompletionStatus,
     FrameType,
@@ -182,6 +183,21 @@ def test_small_transfer_round_trips_through_optical_image() -> None:
     assert packet.header.transfer_mode == TransferMode.STATIC
     assert progress.object_recoverable
     assert receiver.reconstruct() == data
+
+
+def test_generator_binds_selected_optical_profile_into_header() -> None:
+    generator = DynamicTransferGenerator(
+        b"profile-bound encrypted container",
+        session_id=SESSION_ID,
+        optical_profile=DMOFT_C8_F,
+    )
+
+    packet = generator.next_packet()
+
+    assert packet.header.color_profile is ColorProfileCode.C8_F
+    receiver = DynamicTransferReceiver(expected_session_id=SESSION_ID)
+    receiver.add_packet(packet)
+    assert receiver.reconstruct() == b"profile-bound encrypted container"
 
 
 def test_session_manager_is_not_pinned_by_first_foreign_session() -> None:

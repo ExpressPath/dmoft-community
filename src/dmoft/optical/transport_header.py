@@ -23,6 +23,7 @@ from dmoft.protocol import (
     InnerFecId,
     OuterFecId,
     TransferMode,
+    optical_profile_for_code,
 )
 
 # Sixty protected bytes plus 24 parity bytes exactly fill the 672 monochrome
@@ -84,6 +85,8 @@ class TransportFrameHeader:
         symbol_size: int,
         source_block_count: int,
         object_length: int,
+        color_profile: ColorProfileCode = ColorProfileCode.C4_R,
+        outer_fec_profile: OuterFecId = OuterFecId.DMOFT_XF1,
         layout: StaticFrameLayout = DMOFT_C4_R1_STATIC_LAYOUT,
     ) -> TransportFrameHeader:
         payload = bytes(payload)
@@ -100,6 +103,8 @@ class TransportFrameHeader:
             object_length=object_length,
             payload_length=len(payload),
             payload_crc32=zlib.crc32(payload) & 0xFFFFFFFF,
+            color_profile=color_profile,
+            outer_fec_profile=outer_fec_profile,
         )
         header.validate(layout=layout)
         return header
@@ -138,9 +143,14 @@ class TransportFrameHeader:
         _require_uint(self.payload_length, 16, "payload length")
         if self.payload_length != self.payload_symbol_count * self.symbol_size:
             raise FrameHeaderError("payload length does not match symbol count and size")
-        maximum_payload = DMOFT_RS_240_200.maximum_payload_for_capacity(
-            layout.payload_capacity_bytes
+        if not isinstance(self.color_profile, ColorProfileCode):
+            raise FrameHeaderError("unsupported color profile")
+        optical_profile = optical_profile_for_code(self.color_profile)
+        encoded_capacity = layout.payload_capacity_bytes_for(
+            bits_per_symbol=optical_profile.colors.bits_per_cell,
+            pilot_offsets=optical_profile.tile_pilot_offsets,
         )
+        maximum_payload = DMOFT_RS_240_200.maximum_payload_for_capacity(encoded_capacity)
         if not 1 <= self.payload_length <= maximum_payload:
             raise FrameHeaderError(
                 f"payload length exceeds protected frame capacity ({maximum_payload} bytes)"
@@ -156,20 +166,22 @@ class TransportFrameHeader:
         ):
             raise FrameHeaderError("unsupported geometry profile")
         if (
-            not isinstance(self.color_profile, ColorProfileCode)
-            or self.color_profile is not ColorProfileCode.C4_R
-        ):
-            raise FrameHeaderError("unsupported color profile")
-        if (
             not isinstance(self.inner_fec_profile, InnerFecId)
             or self.inner_fec_profile is not InnerFecId.RS_240_200_INTERLEAVED
         ):
             raise FrameHeaderError("unsupported inner-FEC profile")
-        if (
-            not isinstance(self.outer_fec_profile, OuterFecId)
-            or self.outer_fec_profile is not OuterFecId.DMOFT_XF1
+        if not isinstance(self.outer_fec_profile, OuterFecId) or self.outer_fec_profile not in (
+            OuterFecId.DMOFT_XF1,
+            OuterFecId.RAPTORQ_RFC6330,
         ):
             raise FrameHeaderError("unsupported outer-FEC profile")
+        if self.outer_fec_profile is OuterFecId.RAPTORQ_RFC6330:
+            if self.source_block_count > 0xFF:
+                raise FrameHeaderError("RaptorQ source-block count must fit in 8 bits")
+            if self.source_block_number > 0xFF:
+                raise FrameHeaderError("RaptorQ source block number must fit in 8 bits")
+            if self.encoding_symbol_identifier + self.payload_symbol_count - 1 > 0xFF_FFFF:
+                raise FrameHeaderError("RaptorQ ESI bundle must fit in 24 bits")
 
     def to_bytes(
         self,

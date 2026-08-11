@@ -27,7 +27,12 @@ from dmoft.optical.header import (
 from dmoft.optical.image_io import Image, validate_image_array, validate_image_dimensions
 from dmoft.optical.layout import DMOFT_C4_R1_STATIC_LAYOUT, StaticFrameLayout
 from dmoft.optical.symbols import pack_bytes_to_symbols, unpack_symbols_to_bytes
-from dmoft.protocol import DEFAULT_RESOURCE_LIMITS, DMOFT_C4_R1, ResourceLimits
+from dmoft.protocol import (
+    DEFAULT_RESOURCE_LIMITS,
+    DMOFT_C4_R1,
+    OpticalProfile,
+    ResourceLimits,
+)
 
 DEFAULT_PIXELS_PER_MODULE = 8
 NORMALIZED_PIXELS_PER_MODULE = 6
@@ -243,9 +248,14 @@ def _render_finders(image: Image, ppm: int, layout: StaticFrameLayout) -> None:
                 _paint_module(image, origin_x + local_x, origin_y + local_y, value, ppm, layout)
 
 
-def _render_calibration_strip(image: Image, ppm: int, layout: StaticFrameLayout) -> None:
-    for x, y, symbol in layout.iter_calibration_cells():
-        _paint_color_core(image, x, y, symbol, ppm, layout)
+def _render_calibration_strip(
+    image: Image,
+    ppm: int,
+    layout: StaticFrameLayout,
+    profile: OpticalProfile = DMOFT_C4_R1,
+) -> None:
+    for x, y, symbol in layout.iter_calibration_cells(profile.colors.states_per_cell):
+        _paint_color_core(image, x, y, symbol, ppm, layout, profile)
 
 
 def _render_header(
@@ -314,22 +324,29 @@ def _paint_color_core(
     symbol: int,
     ppm: int,
     layout: StaticFrameLayout,
+    profile: OpticalProfile = DMOFT_C4_R1,
 ) -> None:
-    if not 0 <= symbol < DMOFT_C4_R1.colors.states_per_cell:
+    if not 0 <= symbol < profile.colors.states_per_cell:
         raise ValueError("color symbol is outside the active palette")
     module_x = (layout.quiet_zone_modules + active_x) * ppm
     module_y = (layout.quiet_zone_modules + active_y) * ppm
-    core_pixels = _color_core_size(ppm)
+    guard_red, guard_green, guard_blue = profile.colors.guard_rgb
+    image[module_y : module_y + ppm, module_x : module_x + ppm] = (
+        guard_blue,
+        guard_green,
+        guard_red,
+    )
+    core_pixels = _color_core_size(ppm, profile)
     inset = (ppm - core_pixels) // 2
-    red, green, blue = DMOFT_C4_R1.colors.palette_rgb[symbol]
+    red, green, blue = profile.colors.palette_rgb[symbol]
     image[
         module_y + inset : module_y + inset + core_pixels,
         module_x + inset : module_x + inset + core_pixels,
     ] = (blue, green, red)
 
 
-def _color_core_size(ppm: int) -> int:
-    ideal = ppm * DMOFT_C4_R1.geometry.colored_core_ratio
+def _color_core_size(ppm: int, profile: OpticalProfile = DMOFT_C4_R1) -> int:
+    ideal = ppm * profile.geometry.colored_core_ratio
     # A core with the same parity as the cell pitch leaves equal integer-width
     # guards. Reserve at least one pixel on each side at every supported scale.
     candidates = range(2 if ppm % 2 == 0 else 1, ppm - 1, 2)
@@ -435,11 +452,12 @@ def _score_finders(image: Image, threshold: float, layout: StaticFrameLayout) ->
 def _estimate_global_palette(
     sampled_rgb: FloatImage,
     layout: StaticFrameLayout,
+    profile: OpticalProfile = DMOFT_C4_R1,
 ) -> PaletteModel:
     observed_by_symbol: list[list[NDArray[np.float64]]] = [
-        [] for _ in range(DMOFT_C4_R1.colors.states_per_cell)
+        [] for _ in range(profile.colors.states_per_cell)
     ]
-    for x, y, symbol in layout.iter_calibration_cells():
+    for x, y, symbol in layout.iter_calibration_cells(profile.colors.states_per_cell):
         observed_by_symbol[symbol].append(sampled_rgb[y, x])
 
     means = np.array(
@@ -471,9 +489,14 @@ def _estimate_tile_palette(
     tile_column: int,
     tile_row: int,
     layout: StaticFrameLayout,
+    profile: OpticalProfile = DMOFT_C4_R1,
 ) -> PaletteModel:
     pilots = np.empty_like(global_palette.means)
-    for x, y, symbol in layout.iter_tile_pilots(tile_column, tile_row):
+    for x, y, symbol in layout.iter_tile_pilots(
+        tile_column,
+        tile_row,
+        pilot_offsets=profile.tile_pilot_offsets,
+    ):
         pilots[symbol] = sampled_rgb[y, x]
     shared_shift = np.mean(pilots - global_palette.means, axis=0)
     globally_shifted = global_palette.means + shared_shift

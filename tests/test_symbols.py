@@ -3,7 +3,7 @@ import pytest
 from dmoft.optical import pack_bytes_to_symbols, unpack_symbols_to_bytes
 
 
-@pytest.mark.parametrize("bits_per_symbol", [1, 2, 4, 8])
+@pytest.mark.parametrize("bits_per_symbol", [1, 2, 3, 4, 8])
 def test_symbol_pack_round_trip(bits_per_symbol: int) -> None:
     payload = bytes(range(256))
 
@@ -31,7 +31,7 @@ def test_padding_and_expected_length_validation() -> None:
         unpack_symbols_to_bytes([], bits_per_symbol=2, expected_length=-1)
 
 
-@pytest.mark.parametrize("bits_per_symbol", [0, 3, 16])
+@pytest.mark.parametrize("bits_per_symbol", [0, 5, 16])
 def test_rejects_unsupported_symbol_width(bits_per_symbol: int) -> None:
-    with pytest.raises(ValueError, match="divide one byte"):
+    with pytest.raises(ValueError, match="one of"):
         pack_bytes_to_symbols(b"x", bits_per_symbol=bits_per_symbol)

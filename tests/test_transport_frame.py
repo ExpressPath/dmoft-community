@@ -5,12 +5,29 @@ import numpy as np
 import pytest
 
 from dmoft.optical.layout import DMOFT_C4_R1_STATIC_LAYOUT
-from dmoft.optical.transport_frame import decode_transport_frame, render_transport_frame
+from dmoft.optical.transport_frame import (
+    _erased_byte_positions,
+    decode_transport_frame,
+    render_transport_frame,
+)
 from dmoft.optical.transport_header import TransportFrameHeader
-from dmoft.protocol import DEFAULT_RESOURCE_LIMITS, DMOFT_C4_R1, FrameType, TransferMode
+from dmoft.protocol import (
+    DEFAULT_RESOURCE_LIMITS,
+    DMOFT_BW_D,
+    DMOFT_C4_R1,
+    DMOFT_C8_F,
+    ColorProfileCode,
+    FrameType,
+    TransferMode,
+)
 
 
-def _make_frame(payload: bytes, *, pixels_per_module: int = 8) -> tuple[np.ndarray, object]:
+def _make_frame(
+    payload: bytes,
+    *,
+    pixels_per_module: int = 8,
+    color_profile: ColorProfileCode = ColorProfileCode.C4_R,
+) -> tuple[np.ndarray, object]:
     header = TransportFrameHeader.for_payload(
         payload,
         frame_type=FrameType.SYSTEMATIC,
@@ -23,6 +40,7 @@ def _make_frame(payload: bytes, *, pixels_per_module: int = 8) -> tuple[np.ndarr
         symbol_size=512,
         source_block_count=1,
         object_length=900,
+        color_profile=color_profile,
     )
     return render_transport_frame(payload, header, pixels_per_module=pixels_per_module), header
 
@@ -36,6 +54,47 @@ def test_transport_frame_round_trip_at_every_rotation() -> None:
         assert decoded.payload == payload
         assert decoded.header == header
         assert decoded.statistics.corrected_byte_count == 0
+
+
+@pytest.mark.parametrize(
+    "color_profile",
+    [ColorProfileCode.C8_F, ColorProfileCode.BW_D],
+)
+def test_experimental_modulation_profile_round_trip(color_profile: ColorProfileCode) -> None:
+    payload = bytes((index * 37) & 0xFF for index in range(512))
+    rendered, header = _make_frame(payload, color_profile=color_profile)
+
+    decoded = decode_transport_frame(rendered)
+
+    assert decoded.payload == payload
+    assert decoded.header == header
+    assert decoded.statistics.optical.erasure_count == 0
+
+
+def test_c8_erasure_mapping_marks_every_intersecting_byte() -> None:
+    assert _erased_byte_positions({0, 2, 5}, bits_per_symbol=3, encoded_length=4) == {
+        0,
+        1,
+        2,
+    }
+
+
+def test_profile_capacities_include_pilot_and_bit_width_costs() -> None:
+    layout = DMOFT_C4_R1_STATIC_LAYOUT
+    assert (
+        layout.payload_capacity_bytes_for(
+            bits_per_symbol=DMOFT_C8_F.colors.bits_per_cell,
+            pilot_offsets=DMOFT_C8_F.tile_pilot_offsets,
+        )
+        > layout.payload_capacity_bytes
+    )
+    assert (
+        layout.payload_capacity_bytes_for(
+            bits_per_symbol=DMOFT_BW_D.colors.bits_per_cell,
+            pilot_offsets=DMOFT_BW_D.tile_pilot_offsets,
+        )
+        < layout.payload_capacity_bytes
+    )
 
 
 def test_transport_frame_survives_known_color_erasures() -> None:

@@ -41,7 +41,7 @@ jobs:
         run: |
           python -m venv .wheel-smoke
           .wheel-smoke/bin/python -m pip install dist/*.whl
-          test "$(.wheel-smoke/bin/dmoft --version)" = "dmoft 0.3.0"
+          test "$(.wheel-smoke/bin/dmoft --version)" = "dmoft 0.4.0"
           .wheel-smoke/bin/dmoft profile --json > /dev/null
       - uses: actions/upload-artifact@v4
         with:

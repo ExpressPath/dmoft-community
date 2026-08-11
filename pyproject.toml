@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dmoft"
-version = "0.3.0"
+version = "0.4.0"
 description = "Open DMOFT optical protocol and FIPS 205 signature fast-lane implementation"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -14,7 +14,7 @@ authors = [{ name = "DMOFT Contributors" }]
 dependencies = [
   "cbor2>=6.1.4,<7",
   "cryptography>=50,<51",
-  "numpy>=1.26",
+  "numpy>=1.26,<2.5",
   "opencv-python-headless>=4.10",
   "reedsolo==1.7.0",
   "zstandard>=0.23",

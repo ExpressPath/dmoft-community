@@ -43,7 +43,12 @@ from dmoft.optical.transport_header import (
     encode_transport_header_bits,
     transport_header_encoded_bit_count,
 )
-from dmoft.protocol import DEFAULT_RESOURCE_LIMITS, DMOFT_C4_R1, ResourceLimits
+from dmoft.protocol import (
+    DEFAULT_RESOURCE_LIMITS,
+    OpticalProfile,
+    ResourceLimits,
+    optical_profile_for_code,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,13 +80,17 @@ def render_transport_frame(
         raise ValueError(f"pixels_per_module must be at least {MIN_PIXELS_PER_MODULE}")
     payload = bytes(payload)
     header.validate(layout=layout)
+    optical_profile = optical_profile_for_code(header.color_profile)
     if len(payload) != header.payload_length:
         raise ValueError("payload length does not match the transport header")
     if zlib.crc32(payload) & 0xFFFFFFFF != header.payload_crc32:
         raise ValueError("payload CRC32 does not match the transport header")
     protected_payload = encode_inner_fec(
         payload,
-        encoded_capacity=layout.payload_capacity_bytes,
+        encoded_capacity=layout.payload_capacity_bytes_for(
+            bits_per_symbol=optical_profile.colors.bits_per_cell,
+            pilot_offsets=optical_profile.tile_pilot_offsets,
+        ),
         profile=DMOFT_RS_240_200,
     )
 
@@ -95,7 +104,7 @@ def render_transport_frame(
     image = np.full((side_pixels, side_pixels, 3), 255, dtype=np.uint8)
     _render_border(image, pixels_per_module, layout)
     _render_finders(image, pixels_per_module, layout)
-    _render_calibration_strip(image, pixels_per_module, layout)
+    _render_calibration_strip(image, pixels_per_module, layout, optical_profile)
     _render_transport_header(image, header, pixels_per_module, layout)
     _render_timing_markers(image, pixels_per_module, layout)
     _render_protected_payload(
@@ -104,6 +113,7 @@ def render_transport_frame(
         header,
         pixels_per_module,
         layout,
+        optical_profile,
     )
     return image
 
@@ -143,14 +153,13 @@ def decode_transport_frame(
             f"no detected quadrilateral contains a valid DMOFT transport frame ({detail})"
         )
 
+    optical_profile = optical_profile_for_code(header.color_profile)
     sampled_rgb = _sample_module_grid_rgb(oriented, layout)
-    global_palette = _estimate_global_palette(sampled_rgb, layout)
+    global_palette = _estimate_global_palette(sampled_rgb, layout, optical_profile)
     encoded_length = DMOFT_RS_240_200.encoded_length(header.payload_length)
-    bits_per_symbol = DMOFT_C4_R1.colors.bits_per_cell
+    bits_per_symbol = optical_profile.colors.bits_per_cell
     encoded_bit_count = encoded_length * 8
-    required_symbol_count, remainder = divmod(encoded_bit_count, bits_per_symbol)
-    if remainder:
-        raise AssertionError("inner-FEC bytes do not align to optical symbols")
+    required_symbol_count = (encoded_bit_count + bits_per_symbol - 1) // bits_per_symbol
     decoded_symbols: list[int] = []
     confidences: list[float] = []
     erased_cell_positions: set[int] = set()
@@ -164,14 +173,21 @@ def decode_transport_frame(
             tile_column,
             tile_row,
             layout,
+            optical_profile,
         )
         remaining = required_symbol_count - len(decoded_symbols)
-        coordinates = list(layout.iter_tile_data_cells(tile_column, tile_row))[:remaining]
+        coordinates = list(
+            layout.iter_tile_data_cells(
+                tile_column,
+                tile_row,
+                pilot_offsets=optical_profile.tile_pilot_offsets,
+            )
+        )[:remaining]
         observed = np.stack([sampled_rgb[y, x] for x, y in coordinates])
         soft = classify_colors(
             observed,
             local_palette,
-            erasure_threshold=DMOFT_C4_R1.colors.erasure_threshold,
+            erasure_threshold=optical_profile.colors.erasure_threshold,
         )
         first_position = len(decoded_symbols)
         confidences.extend(float(value) for value in soft.confidences)
@@ -187,8 +203,11 @@ def decode_transport_frame(
         bits_per_symbol=bits_per_symbol,
         expected_length=encoded_length,
     )
-    symbols_per_byte = 8 // bits_per_symbol
-    erased_byte_positions = {position // symbols_per_byte for position in erased_cell_positions}
+    erased_byte_positions = _erased_byte_positions(
+        erased_cell_positions,
+        bits_per_symbol=bits_per_symbol,
+        encoded_length=encoded_length,
+    )
     decoded = decode_inner_fec(
         encoded_payload,
         payload_length=header.payload_length,
@@ -242,27 +261,65 @@ def _render_protected_payload(
     header: TransportFrameHeader,
     ppm: int,
     layout: StaticFrameLayout,
+    optical_profile: OpticalProfile,
 ) -> None:
     payload_symbols = pack_bytes_to_symbols(
         protected_payload,
-        bits_per_symbol=DMOFT_C4_R1.colors.bits_per_cell,
+        bits_per_symbol=optical_profile.colors.bits_per_cell,
     )
-    filler_count = layout.data_symbol_capacity - len(payload_symbols)
+    filler_count = layout.data_symbol_capacity_for(optical_profile.tile_pilot_offsets) - len(
+        payload_symbols
+    )
+    if filler_count < 0:
+        raise ValueError("protected payload exceeds the selected optical profile")
+    filler_bit_count = filler_count * optical_profile.colors.bits_per_cell
     filler_bytes = hashlib.shake_256(
         b"DMOFT-TRANSPORT-PADDING-v1\x00" + header.to_bytes(layout=layout) + protected_payload
-    ).digest((filler_count + 3) // 4)
+    ).digest((filler_bit_count + 7) // 8)
     filler = pack_bytes_to_symbols(
         filler_bytes,
-        bits_per_symbol=DMOFT_C4_R1.colors.bits_per_cell,
+        bits_per_symbol=optical_profile.colors.bits_per_cell,
     )[:filler_count]
     symbols = payload_symbols + filler
     symbol_index = 0
     for tile_column, tile_row in layout.iter_tiles():
-        for x, y, pilot_symbol in layout.iter_tile_pilots(tile_column, tile_row):
-            _paint_color_core(image, x, y, pilot_symbol, ppm, layout)
-        for x, y in layout.iter_tile_data_cells(tile_column, tile_row):
-            _paint_color_core(image, x, y, symbols[symbol_index], ppm, layout)
+        for x, y, pilot_symbol in layout.iter_tile_pilots(
+            tile_column,
+            tile_row,
+            pilot_offsets=optical_profile.tile_pilot_offsets,
+        ):
+            _paint_color_core(image, x, y, pilot_symbol, ppm, layout, optical_profile)
+        for x, y in layout.iter_tile_data_cells(
+            tile_column,
+            tile_row,
+            pilot_offsets=optical_profile.tile_pilot_offsets,
+        ):
+            _paint_color_core(
+                image,
+                x,
+                y,
+                symbols[symbol_index],
+                ppm,
+                layout,
+                optical_profile,
+            )
             symbol_index += 1
+
+
+def _erased_byte_positions(
+    erased_cell_positions: set[int],
+    *,
+    bits_per_symbol: int,
+    encoded_length: int,
+) -> set[int]:
+    erased_bytes: set[int] = set()
+    for position in erased_cell_positions:
+        first_bit = position * bits_per_symbol
+        final_bit = first_bit + bits_per_symbol - 1
+        for byte_index in range(first_bit // 8, final_bit // 8 + 1):
+            if byte_index < encoded_length:
+                erased_bytes.add(byte_index)
+    return erased_bytes
 
 
 def _orient_and_decode_transport_header(

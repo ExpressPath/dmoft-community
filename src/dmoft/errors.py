@@ -37,6 +37,10 @@ class FountainDecodeError(DmoftError):
     """Raised when outer-FEC equations are invalid or inconsistent."""
 
 
+class RaptorQBackendError(DmoftError):
+    """Raised when an injected RFC 6330 backend violates its adapter contract."""
+
+
 class FastLaneError(DmoftError):
     """Raised when a compact application fast-lane object is invalid."""
 

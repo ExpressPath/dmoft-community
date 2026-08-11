@@ -30,6 +30,7 @@ credential, payment, or safety-critical transfers.
 - Mahalanobis color classification, confidence margins, and erasures
 - Shortened RS(84,60) monochrome headers and interleaved RS(240,200) payload protection
 - Deterministic `DMOFT-XF1` systematic XOR fountain code with balanced source blocks
+- RFC 6330 OTI/payload-ID derivation and a fail-closed RaptorQ backend adapter contract
 - Static, hybrid, and unlimited repair-stream generation
 - Out-of-order frames, dropped-frame repair, duplicate handling, and feedback models
 - Canonical CBOR receiver requests, manifests, and encrypted containers
@@ -38,6 +39,8 @@ credential, payment, or safety-critical transfers.
 - Preflight-bounded PNG/JPEG decoding, bounded Zstandard decompression, strict metadata
   validation, replay storage, and atomic output
 - Synthetic authenticated-throughput benchmark harness
+- Immutable physical-device benchmark plans, observation ledgers, and safety summaries
+- Experimental C8-F and BW-D profile registry with full synthetic render/decode round trips
 - Compact FIPS 205 SLH-DSA signature fast lane for all 12 approved parameter sets
 - Exact SLH-DSA signature/public-key dimensions, pure/prehash metadata, session-bound context,
   message consistency digest, optional untrusted public-key hint, systematic optical streaming,
@@ -51,9 +54,13 @@ its parameter set, signature length, session-bound signing context, key identifi
 digest, signature bytes, and any untrusted embedded public-key hint. Use the receiver-bound
 encrypted-container flow when those values require confidentiality.
 
-`C8-F`, live camera-device access, a production camera/video UI, true RaptorQ, and the physical cross-device
-benchmark matrix remain future work. `DMOFT-XF1` is a frozen custom code and is
-not RFC 6330 RaptorQ.
+`C8-F` and `BW-D` are executable experimental profiles, not production defaults.
+The RFC 6330 integration validates parameters and isolates an injected codec, but
+the package does not bundle or claim a conformant RaptorQ codec; `DMOFT-XF1`
+remains the default frozen custom code. Live camera access, a production camera
+UI, and collection of the physical cross-device benchmark matrix remain outside
+Community. See the separate design and implementation documents before enabling
+an experimental profile.
 
 ## Community and Pro boundary
 
@@ -160,13 +167,19 @@ its SQLite journal sidecars are always protected from authenticated output repla
 ## Development checks
 
 ```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify-github-auth.ps1
 .\.venv\Scripts\python -m ruff format --check .
 .\.venv\Scripts\python -m ruff check .
 .\.venv\Scripts\python -m mypy -p dmoft
 .\.venv\Scripts\python -m pytest --cov=dmoft --cov-report=term-missing
 ```
 
+Publishing authentication is keyring-backed and must not be stored in the
+repository. See [GitHub authentication](docs/GITHUB_AUTHENTICATION.md).
+
 See [the executable wire contract](docs/WIRE_PROTOCOL_V0.2.md),
+[the RaptorQ integration contract](docs/design/RAPTORQ_RFC6330_PROFILE.md),
+[the experimental optical profiles](docs/design/OPTICAL_PROFILES_C8_BW.md),
 [the FIPS 205 fast-lane profile](docs/SLH_DSA_FAST_LANE_V1.md),
 [security notes](docs/SECURITY.md), [benchmark guide](docs/BENCHMARKING.md), and
 [the frozen Phase 1 laboratory format](docs/STATIC_FRAME_LAB_V0.1.md).

@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+PilotOffsets = tuple[tuple[int, int, int], ...]
+
 
 @dataclass(frozen=True, slots=True)
 class StaticFrameLayout:
@@ -73,14 +75,31 @@ class StaticFrameLayout:
 
     @property
     def data_symbol_capacity(self) -> int:
-        tile_area = self.tile_width_cells * self.tile_height_cells
-        data_per_tile = tile_area - len(self.pilot_offsets)
-        return self.tile_columns * self.tile_rows * data_per_tile
+        return self.data_symbol_capacity_for(self.pilot_offsets)
 
     @property
     def payload_capacity_bytes(self) -> int:
         # DMOFT-C4-R1 has exactly two bits per cell.
-        return self.data_symbol_capacity // 4
+        return self.payload_capacity_bytes_for(
+            bits_per_symbol=2,
+            pilot_offsets=self.pilot_offsets,
+        )
+
+    def data_symbol_capacity_for(self, pilot_offsets: PilotOffsets) -> int:
+        self._validate_pilot_offsets(pilot_offsets)
+        tile_area = self.tile_width_cells * self.tile_height_cells
+        data_per_tile = tile_area - len(pilot_offsets)
+        return self.tile_columns * self.tile_rows * data_per_tile
+
+    def payload_capacity_bytes_for(
+        self,
+        *,
+        bits_per_symbol: int,
+        pilot_offsets: PilotOffsets,
+    ) -> int:
+        if bits_per_symbol not in (1, 2, 3):
+            raise ValueError("optical payload bits per symbol must be 1, 2, or 3")
+        return self.data_symbol_capacity_for(pilot_offsets) * bits_per_symbol // 8
 
     def iter_header_blocks(self) -> Iterator[tuple[int, int]]:
         size = self.header_bit_size_modules
@@ -88,12 +107,14 @@ class StaticFrameLayout:
             for column in range(self.header_block_columns):
                 yield self.header_x + (column * size), self.header_y + (row * size)
 
-    def iter_calibration_cells(self) -> Iterator[tuple[int, int, int]]:
+    def iter_calibration_cells(self, state_count: int = 4) -> Iterator[tuple[int, int, int]]:
+        if state_count not in (2, 4, 8):
+            raise ValueError("calibration state count must be 2, 4, or 8")
         for y_offset in range(self.calibration_height_modules):
             for x_offset in range(self.calibration_width_modules):
                 x = self.calibration_x + x_offset
                 y = self.calibration_y + y_offset
-                yield x, y, (x_offset + y_offset) % 4
+                yield x, y, (x_offset + y_offset) % state_count
 
     def iter_tiles(self) -> Iterator[tuple[int, int]]:
         for tile_row in range(self.tile_rows):
@@ -110,18 +131,46 @@ class StaticFrameLayout:
             self.data_y + (tile_row * self.tile_height_cells),
         )
 
-    def iter_tile_data_cells(self, tile_column: int, tile_row: int) -> Iterator[tuple[int, int]]:
+    def iter_tile_data_cells(
+        self,
+        tile_column: int,
+        tile_row: int,
+        *,
+        pilot_offsets: PilotOffsets | None = None,
+    ) -> Iterator[tuple[int, int]]:
         origin_x, origin_y = self.tile_origin(tile_column, tile_row)
-        pilot_coordinates = {(x, y) for x, y, _ in self.pilot_offsets}
+        selected = self.pilot_offsets if pilot_offsets is None else pilot_offsets
+        self._validate_pilot_offsets(selected)
+        pilot_coordinates = {(x, y) for x, y, _ in selected}
         for local_y in range(self.tile_height_cells):
             for local_x in range(self.tile_width_cells):
                 if (local_x, local_y) not in pilot_coordinates:
                     yield origin_x + local_x, origin_y + local_y
 
-    def iter_tile_pilots(self, tile_column: int, tile_row: int) -> Iterator[tuple[int, int, int]]:
+    def iter_tile_pilots(
+        self,
+        tile_column: int,
+        tile_row: int,
+        *,
+        pilot_offsets: PilotOffsets | None = None,
+    ) -> Iterator[tuple[int, int, int]]:
         origin_x, origin_y = self.tile_origin(tile_column, tile_row)
-        for local_x, local_y, symbol in self.pilot_offsets:
+        selected = self.pilot_offsets if pilot_offsets is None else pilot_offsets
+        self._validate_pilot_offsets(selected)
+        for local_x, local_y, symbol in selected:
             yield origin_x + local_x, origin_y + local_y, symbol
+
+    def _validate_pilot_offsets(self, pilot_offsets: PilotOffsets) -> None:
+        if not pilot_offsets:
+            raise ValueError("pilot offsets must not be empty")
+        coordinates = {(x, y) for x, y, _ in pilot_offsets}
+        if len(coordinates) != len(pilot_offsets):
+            raise ValueError("pilot coordinates must be unique")
+        if any(
+            not 0 <= x < self.tile_width_cells or not 0 <= y < self.tile_height_cells
+            for x, y, _ in pilot_offsets
+        ):
+            raise ValueError("pilot coordinate is outside the tile")
 
 
 DMOFT_C4_R1_STATIC_LAYOUT = StaticFrameLayout()

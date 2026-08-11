@@ -38,6 +38,7 @@ class InnerFecId(IntEnum):
 class OuterFecId(IntEnum):
     NONE = 0
     DMOFT_XF1 = 1
+    RAPTORQ_RFC6330 = 2
     # Compatibility spelling used by the earliest laboratory package.  The
     # wire value is unchanged, but this profile is explicitly not RaptorQ.
     SYSTEMATIC_LT_V1 = DMOFT_XF1

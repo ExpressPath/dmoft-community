@@ -56,5 +56,5 @@ def unpack_symbols_to_bytes(
 
 
 def _validate_bits_per_symbol(bits_per_symbol: int) -> None:
-    if bits_per_symbol not in (1, 2, 4, 8):
-        raise ValueError("bits_per_symbol must divide one byte")
+    if type(bits_per_symbol) is not int or bits_per_symbol not in (1, 2, 3, 4, 8):
+        raise ValueError("bits_per_symbol must be one of 1, 2, 3, 4, or 8")
